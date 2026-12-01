@@ -13,6 +13,7 @@
 #include "GeoTrace/solver/BearingObservation.h"
 #include "GeoTrace/solver/BearingJacobian.h"
 #include "GeoTrace/solver/BearingGaussNewtonOptimizer.h"
+#include "GeoTrace/geodesy/WGS84.h"
 
 #include <cmath>
 #include <iostream>
@@ -22,6 +23,7 @@
 #include <string>
 #include <iomanip>
 #include <limits>
+#include <stdexcept>
 
 using namespace geotrace::solver;
 using namespace geotrace::geodesy;
@@ -2399,4 +2401,104 @@ TEST_CASE("M14.6: Uniformly scaling weights preserves the estimate",
 
     REQUIRE(resultA.estimate.longitude ==
             Catch::Approx(resultB.estimate.longitude).margin(1e-5));
+}
+
+TEST_CASE("M15.1: WGS84 reference ellipsoid constants",
+          "[geodesy][m15][wgs84]")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE(kWGS84SemiMajorAxis == Catch::Approx(6378137.0));
+
+    REQUIRE(kWGS84InverseFlattening ==
+            Catch::Approx(298.257223563));
+
+    REQUIRE(kWGS84SemiMinorAxis ==
+            Catch::Approx(6356752.314245179));
+
+    REQUIRE(kWGS84Flattening ==
+            Catch::Approx(1.0 / 298.257223563));
+
+    REQUIRE(kWGS84FirstEccentricitySquared ==
+            Catch::Approx(0.0066943799901413165));
+
+    REQUIRE(kWGS84SecondEccentricitySquared ==
+            Catch::Approx(0.006739496742276434));
+}
+TEST_CASE("WGS84 converts equatorial coordinates to ECEF")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 0.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(6378137.0));
+    REQUIRE(result.y == Catch::Approx(0.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 converts longitude 90 degrees correctly")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 90.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.y == Catch::Approx(6378137.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 converts north pole correctly")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({90.0, 0.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.y == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.z == Catch::Approx(6356752.314245179));
+}
+
+TEST_CASE("WGS84 accounts for height above ellipsoid")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 0.0, 1000.0});
+
+    REQUIRE(result.x == Catch::Approx(6379137.0));
+    REQUIRE(result.y == Catch::Approx(0.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 rejects invalid geodetic coordinates")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({-91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({
+            std::numeric_limits<double>::quiet_NaN(),
+            0.0,
+            0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({
+            0.0,
+            std::numeric_limits<double>::infinity(),
+            0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({
+            0.0,
+            0.0,
+            std::numeric_limits<double>::infinity()}),
+        std::invalid_argument);
 }
