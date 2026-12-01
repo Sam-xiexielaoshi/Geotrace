@@ -2502,3 +2502,96 @@ TEST_CASE("WGS84 rejects invalid geodetic coordinates")
             std::numeric_limits<double>::infinity()}),
         std::invalid_argument);
 }
+TEST_CASE("WGS84 converts ECEF coordinates back to geodetic")
+{
+    using namespace geotrace::geodesy;
+
+    const GeodeticCoordinate original{
+        28.6139,
+        77.2090,
+        216.0
+    };
+
+    const auto ecef = GeodeticToECEF(original);
+    const auto recovered = ECEFToGeodetic(ecef);
+
+    REQUIRE(recovered.latitude ==
+            Catch::Approx(original.latitude).margin(1e-8));
+
+    REQUIRE(recovered.longitude ==
+            Catch::Approx(original.longitude).margin(1e-8));
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(original.heightMeters).margin(1e-5));
+}
+
+TEST_CASE("WGS84 inverse conversion handles the equator")
+{
+    using namespace geotrace::geodesy;
+
+    const auto recovered =
+        ECEFToGeodetic({6378137.0, 0.0, 0.0});
+
+    REQUIRE(recovered.latitude ==
+            Catch::Approx(0.0).margin(1e-10));
+
+    REQUIRE(recovered.longitude ==
+            Catch::Approx(0.0).margin(1e-10));
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(0.0).margin(1e-8));
+}
+
+TEST_CASE("WGS84 inverse conversion handles the poles")
+{
+    using namespace geotrace::geodesy;
+
+    const auto north =
+        ECEFToGeodetic({0.0, 0.0, kWGS84SemiMinorAxis});
+
+    const auto south =
+        ECEFToGeodetic({0.0, 0.0, -kWGS84SemiMinorAxis});
+
+    REQUIRE(north.latitude == Catch::Approx(90.0));
+    REQUIRE(north.heightMeters == Catch::Approx(0.0));
+
+    REQUIRE(south.latitude == Catch::Approx(-90.0));
+    REQUIRE(south.heightMeters == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 inverse conversion handles altitude")
+{
+    using namespace geotrace::geodesy;
+
+    const auto original =
+        GeodeticCoordinate{0.0, 0.0, 10000.0};
+
+    const auto ecef = GeodeticToECEF(original);
+    const auto recovered = ECEFToGeodetic(ecef);
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(10000.0).margin(1e-6));
+}
+
+TEST_CASE("WGS84 inverse conversion rejects invalid ECEF positions")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({0.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({
+            std::numeric_limits<double>::infinity(),
+            0.0,
+            0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({
+            0.0,
+            std::numeric_limits<double>::quiet_NaN(),
+            0.0}),
+        std::invalid_argument);
+}

@@ -38,4 +38,52 @@ namespace geotrace::geodesy
         const double z = (primeVerticalRadius * (1.0 - eccentricitySquared) + height) * sinLat;
         return {x, y, z};
     }
+
+    GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position)
+    {
+        const double x = position.x;
+        const double y = position.y;
+        const double z = position.z;
+
+        if(!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        {
+            throw std::invalid_argument("ECEF coordinates must be finite.");
+        }
+        const double p = std::hypot(x, y);
+        if(p == 0.0 && z == 0.0)
+        {
+            throw std::invalid_argument("ECEF origin has no defined geodetic coordinates.");
+        }
+        constexpr double pi = 3.14159265358979323846;
+        if(p == 0.0)
+        {
+            const double latitude = (z > 0.0) ? 90.0 : -90.0;
+            const double height = std::abs(z) - kWGS84SemiMinorAxis;
+            return {latitude, 0.0, height};
+        }
+
+        const double a = kWGS84SemiMajorAxis;
+        const double e2 = kWGS84FirstEccentricitySquared;
+        const double b = kWGS84SemiMinorAxis;
+        const double ep2 = kWGS84SecondEccentricitySquared;
+
+        const double longitude = std::atan2(y, x);
+        const double theta = std::atan2(z * a, p * b); //bowring aux angle
+        const double sinTheta = std::sin(theta);
+        const double cosTheta = std::cos(theta);
+        const double latitude = std::atan2(z + ep2 * b * sinTheta * sinTheta * sinTheta, p - e2 * a * cosTheta * cosTheta * cosTheta);
+        const double sinLat = std::sin(latitude);
+        const double cosLat = std::cos(latitude);
+        const double primeVerticalRadius = a / std::sqrt(1.0 - e2 * sinLat * sinLat);
+        double height;
+        if (std::abs(cosLat) > std::abs(sinLat))
+        {
+            height = p / cosLat - primeVerticalRadius;
+        }
+        else
+        {
+            height = z / sinLat - primeVerticalRadius * (1.0 - e2);
+        }
+        return {latitude * 180.0 / pi, longitude * 180.0 / pi, height};
+    }
 }
