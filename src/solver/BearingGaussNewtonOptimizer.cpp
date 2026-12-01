@@ -40,6 +40,14 @@ namespace geotrace::solver
         if (observations.empty())
             throw std::invalid_argument("Gauss-Newton requires at least one observation.");
 
+        for (const auto &observation : observations)
+        {
+            if (!std::isfinite(observation.weight) || observation.weight <= 0.0)
+            {
+                throw std::invalid_argument("Bearing observation weights must be positive and finite.");
+            }
+        }
+
         if (!std::isfinite(initialGuess.latitude) || !std::isfinite(initialGuess.longitude) || initialGuess.latitude < -90.0 || initialGuess.latitude > 90.0)
         {
             throw std::invalid_argument("Initial guess must have valid finite coordinates.");
@@ -77,11 +85,14 @@ namespace geotrace::solver
                 const double jLat = jacobian[row][0];
                 const double jLon = jacobian[row][1];
                 const double residual = residuals[row];
-                a += jLat * jLat;
-                b += jLat * jLon;
-                c += jLon * jLon;
-                g0 += jLat * residual;
-                g1 += jLon * residual;
+                const double weight = observations[row].weight;
+
+                a += weight * jLat * jLat;
+                b += weight * jLat * jLon;
+                c += weight * jLon * jLon;
+
+                g0 += weight * jLat * residual;
+                g1 += weight * jLon * residual;
             }
             const double gradientNorm = std::hypot(g0, g1);
             if (!std::isfinite(gradientNorm))

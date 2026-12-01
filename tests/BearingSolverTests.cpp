@@ -21,6 +21,7 @@
 #include <random>
 #include <string>
 #include <iomanip>
+#include <limits>
 
 using namespace geotrace::solver;
 using namespace geotrace::geodesy;
@@ -2126,4 +2127,276 @@ TEST_CASE("M13.7.4: Gauss-Newton respects its iteration limit",
     CHECK(std::isfinite(result.finalError));
     CHECK(result.iterations <= options.maxIterations);
     CHECK(result.finalError <= result.initialError);
+}
+
+
+TEST_CASE("M14.1: Default observation weights preserve equal weighting",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const geodesy::GeoCoordinate target{20.0, 40.0};
+
+    const std::vector<geodesy::GeoCoordinate> observers{
+        {0.0, 0.0},
+        {0.0, 90.0},
+        {30.0, 45.0},
+        {-20.0, 10.0},
+        {10.0, -60.0}};
+
+    std::vector<solver::BearingObservation> defaultWeights;
+    std::vector<solver::BearingObservation> explicitWeights;
+
+    for (const auto &observer : observers)
+    {
+        const double bearing =
+            geodesy::InitialBearing(observer, target);
+
+        defaultWeights.push_back({observer, bearing});
+        explicitWeights.push_back({observer, bearing, 1.0});
+    }
+
+    const auto candidate =
+        geodesy::LatLonToECEF({20.2, 40.3});
+
+    const double defaultError =
+        solver::BearingError(candidate, defaultWeights);
+
+    const double explicitError =
+        solver::BearingError(candidate, explicitWeights);
+
+    REQUIRE(defaultError == Catch::Approx(explicitError).margin(1e-14));
+}
+
+TEST_CASE("M14.2: Weighted objective scales individual contributions",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const geodesy::GeoCoordinate target{20.0, 40.0};
+    const geodesy::GeoCoordinate observer{0.0, 0.0};
+
+    const double bearing =
+        geodesy::InitialBearing(observer, target);
+
+    const std::vector<solver::BearingObservation> observations{
+        {observer, bearing, 1.0}};
+
+    const std::vector<solver::BearingObservation> doubledWeight{
+        {observer, bearing, 2.0}};
+
+    const auto candidate =
+        geodesy::LatLonToECEF({21.0, 41.0});
+
+    const double ordinaryError =
+        solver::BearingError(candidate, observations);
+
+    const double doubledError =
+        solver::BearingError(candidate, doubledWeight);
+
+    REQUIRE(ordinaryError > 0.0);
+    REQUIRE(doubledError == Catch::Approx(2.0 * ordinaryError)
+                                .margin(1e-12));
+}
+
+TEST_CASE("M14.3: Bearing objective rejects invalid weights",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const auto candidate =
+        geodesy::LatLonToECEF({20.0, 40.0});
+
+    const double infinity =
+        std::numeric_limits<double>::infinity();
+
+    const double nan =
+        std::numeric_limits<double>::quiet_NaN();
+
+    const std::vector<double> invalidWeights{
+        0.0,
+        -1.0,
+        infinity,
+        nan};
+
+    for (const double weight : invalidWeights)
+    {
+        const std::vector<solver::BearingObservation> observations{
+            {{0.0, 0.0}, 45.0, weight}};
+
+        REQUIRE_THROWS_AS(
+            solver::BearingError(candidate, observations),
+            std::invalid_argument);
+    }
+}
+
+TEST_CASE("M14.4: Gauss-Newton rejects invalid observation weights",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const geodesy::GeoCoordinate initialGuess{20.0, 40.0};
+
+    const double infinity =
+        std::numeric_limits<double>::infinity();
+
+    const double nan =
+        std::numeric_limits<double>::quiet_NaN();
+
+    const std::vector<double> invalidWeights{
+        0.0,
+        -1.0,
+        infinity,
+        nan};
+
+    for (const double weight : invalidWeights)
+    {
+        const std::vector<solver::BearingObservation> observations{
+            {{0.0, 0.0}, 45.0, weight}};
+
+        REQUIRE_THROWS_AS(
+            solver::OptimizeBearingTargetGaussNewton(
+                initialGuess, observations),
+            std::invalid_argument);
+    }
+}
+
+TEST_CASE("M14.5: Higher observation weight influences the solution",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const geodesy::GeoCoordinate target{20.0, 40.0};
+
+    const std::vector<geodesy::GeoCoordinate> observers{
+        {0.0, 0.0},
+        {0.0, 90.0},
+        {30.0, 45.0},
+        {-20.0, 10.0},
+        {10.0, -60.0}};
+
+    const std::vector<double> noiseDegrees{
+        2.0, -1.0, -1.0, -1.0, -1.0};
+
+    std::vector<solver::BearingObservation> equalWeights;
+    std::vector<solver::BearingObservation> weightedObservations;
+
+    for (std::size_t i = 0; i < observers.size(); ++i)
+    {
+        const double bearing =
+            geodesy::InitialBearing(observers[i], target)
+            + noiseDegrees[i];
+
+        equalWeights.push_back({
+            observers[i], bearing, 1.0});
+
+        weightedObservations.push_back({
+            observers[i],
+            bearing,
+            i == 0 ? 100.0 : 1.0});
+    }
+
+    const geodesy::GeoCoordinate initialGuess{22.0, 43.0};
+
+    const auto equalResult =
+        solver::OptimizeBearingTargetGaussNewton(
+            initialGuess, equalWeights);
+
+    const auto weightedResult =
+        solver::OptimizeBearingTargetGaussNewton(
+            initialGuess, weightedObservations);
+
+    const auto equalResiduals =
+        solver::BearingResiduals(
+            geodesy::LatLonToECEF(equalResult.estimate),
+            equalWeights);
+
+    const auto weightedResiduals =
+        solver::BearingResiduals(
+            geodesy::LatLonToECEF(weightedResult.estimate),
+            weightedObservations);
+
+    INFO("Equal-weight estimate: ("
+         << equalResult.estimate.latitude << ", "
+         << equalResult.estimate.longitude << ")");
+
+    INFO("Weighted estimate: ("
+         << weightedResult.estimate.latitude << ", "
+         << weightedResult.estimate.longitude << ")");
+
+    INFO("Equal-weight first residual: "
+         << equalResiduals[0]);
+
+    INFO("Weighted first residual: "
+         << weightedResiduals[0]);
+
+    REQUIRE(weightedResult.finalError <= weightedResult.initialError);
+
+    // The high-weight first observation should have more influence.
+    REQUIRE(std::abs(weightedResiduals[0]) <
+            std::abs(equalResiduals[0]));
+
+    // The estimates should not be identical.
+    const double estimateDifference =
+        std::hypot(
+            weightedResult.estimate.latitude -
+                equalResult.estimate.latitude,
+            weightedResult.estimate.longitude -
+                equalResult.estimate.longitude);
+
+    REQUIRE(estimateDifference > 1e-6);
+}
+
+TEST_CASE("M14.6: Uniformly scaling weights preserves the estimate",
+          "[solver][m14][weighted]")
+{
+    using namespace geotrace;
+
+    const geodesy::GeoCoordinate target{20.0, 40.0};
+
+    const std::vector<geodesy::GeoCoordinate> observers{
+        {0.0, 0.0},
+        {0.0, 90.0},
+        {30.0, 45.0},
+        {-20.0, 10.0},
+        {10.0, -60.0}};
+
+    const std::vector<double> noise{
+        0.2, -0.3, 0.1, -0.15, 0.25};
+
+    std::vector<solver::BearingObservation> ordinary;
+    std::vector<solver::BearingObservation> scaled;
+
+    for (std::size_t i = 0; i < observers.size(); ++i)
+    {
+        const double bearing =
+            geodesy::InitialBearing(observers[i], target) + noise[i];
+
+        ordinary.push_back({observers[i], bearing, 1.0});
+        scaled.push_back({observers[i], bearing, 10.0});
+    }
+
+    const geodesy::GeoCoordinate initialGuess{22.0, 43.0};
+
+    const auto resultA =
+        solver::OptimizeBearingTargetGaussNewton(
+            initialGuess, ordinary);
+
+    const auto resultB =
+        solver::OptimizeBearingTargetGaussNewton(
+            initialGuess, scaled);
+
+    INFO("Ordinary estimate: ("
+         << resultA.estimate.latitude << ", "
+         << resultA.estimate.longitude << ")");
+
+    INFO("Scaled estimate: ("
+         << resultB.estimate.latitude << ", "
+         << resultB.estimate.longitude << ")");
+
+    REQUIRE(resultA.estimate.latitude ==
+            Catch::Approx(resultB.estimate.latitude).margin(1e-5));
+
+    REQUIRE(resultA.estimate.longitude ==
+            Catch::Approx(resultB.estimate.longitude).margin(1e-5));
 }

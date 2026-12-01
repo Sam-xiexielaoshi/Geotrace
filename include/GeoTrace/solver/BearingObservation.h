@@ -8,5 +8,6 @@ namespace geotrace::solver
     {
         geodesy::GeoCoordinate observer;
         double bearingDegrees;
+        double weight{1.0};
     };
 }
