@@ -2131,7 +2131,6 @@ TEST_CASE("M13.7.4: Gauss-Newton respects its iteration limit",
     CHECK(result.finalError <= result.initialError);
 }
 
-
 TEST_CASE("M14.1: Default observation weights preserve equal weighting",
           "[solver][m14][weighted]")
 {
@@ -2286,16 +2285,13 @@ TEST_CASE("M14.5: Higher observation weight influences the solution",
     for (std::size_t i = 0; i < observers.size(); ++i)
     {
         const double bearing =
-            geodesy::InitialBearing(observers[i], target)
-            + noiseDegrees[i];
+            geodesy::InitialBearing(observers[i], target) + noiseDegrees[i];
 
-        equalWeights.push_back({
-            observers[i], bearing, 1.0});
+        equalWeights.push_back({observers[i], bearing, 1.0});
 
-        weightedObservations.push_back({
-            observers[i],
-            bearing,
-            i == 0 ? 100.0 : 1.0});
+        weightedObservations.push_back({observers[i],
+                                        bearing,
+                                        i == 0 ? 100.0 : 1.0});
     }
 
     const geodesy::GeoCoordinate initialGuess{22.0, 43.0};
@@ -2482,24 +2478,21 @@ TEST_CASE("WGS84 rejects invalid geodetic coordinates")
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        GeodeticToECEF({
-            std::numeric_limits<double>::quiet_NaN(),
-            0.0,
-            0.0}),
+        GeodeticToECEF({std::numeric_limits<double>::quiet_NaN(),
+                        0.0,
+                        0.0}),
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        GeodeticToECEF({
-            0.0,
-            std::numeric_limits<double>::infinity(),
-            0.0}),
+        GeodeticToECEF({0.0,
+                        std::numeric_limits<double>::infinity(),
+                        0.0}),
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        GeodeticToECEF({
-            0.0,
-            0.0,
-            std::numeric_limits<double>::infinity()}),
+        GeodeticToECEF({0.0,
+                        0.0,
+                        std::numeric_limits<double>::infinity()}),
         std::invalid_argument);
 }
 TEST_CASE("WGS84 converts ECEF coordinates back to geodetic")
@@ -2509,8 +2502,7 @@ TEST_CASE("WGS84 converts ECEF coordinates back to geodetic")
     const GeodeticCoordinate original{
         28.6139,
         77.2090,
-        216.0
-    };
+        216.0};
 
     const auto ecef = GeodeticToECEF(original);
     const auto recovered = ECEFToGeodetic(ecef);
@@ -2582,17 +2574,15 @@ TEST_CASE("WGS84 inverse conversion rejects invalid ECEF positions")
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        ECEFToGeodetic({
-            std::numeric_limits<double>::infinity(),
-            0.0,
-            0.0}),
+        ECEFToGeodetic({std::numeric_limits<double>::infinity(),
+                        0.0,
+                        0.0}),
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        ECEFToGeodetic({
-            0.0,
-            std::numeric_limits<double>::quiet_NaN(),
-            0.0}),
+        ECEFToGeodetic({0.0,
+                        std::numeric_limits<double>::quiet_NaN(),
+                        0.0}),
         std::invalid_argument);
 }
 
@@ -2668,17 +2658,15 @@ TEST_CASE("WGS84 local tangent frame rejects invalid coordinates")
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        ComputeLocalTangentFrame({
-            std::numeric_limits<double>::quiet_NaN(),
-            0.0,
-            0.0}),
+        ComputeLocalTangentFrame({std::numeric_limits<double>::quiet_NaN(),
+                                  0.0,
+                                  0.0}),
         std::invalid_argument);
 
     REQUIRE_THROWS_AS(
-        ComputeLocalTangentFrame({
-            0.0,
-            std::numeric_limits<double>::infinity(),
-            0.0}),
+        ComputeLocalTangentFrame({0.0,
+                                  std::numeric_limits<double>::infinity(),
+                                  0.0}),
         std::invalid_argument);
 }
 TEST_CASE("WGS84 bearing direction points North East South and West")
@@ -2686,9 +2674,9 @@ TEST_CASE("WGS84 bearing direction points North East South and West")
     const GeodeticCoordinate observer{0.0, 0.0, 0.0};
 
     const auto north = BearingToECEFDirection(observer, 0.0);
-    const auto east  = BearingToECEFDirection(observer, 90.0);
+    const auto east = BearingToECEFDirection(observer, 90.0);
     const auto south = BearingToECEFDirection(observer, 180.0);
-    const auto west  = BearingToECEFDirection(observer, 270.0);
+    const auto west = BearingToECEFDirection(observer, 270.0);
 
     // At (0, 0):
     // North = +Z, East = +Y, South = -Z, West = -Y.
@@ -2714,7 +2702,7 @@ TEST_CASE("WGS84 bearing direction respects observer longitude")
     const GeodeticCoordinate observer{0.0, 90.0, 0.0};
 
     const auto north = BearingToECEFDirection(observer, 0.0);
-    const auto east  = BearingToECEFDirection(observer, 90.0);
+    const auto east = BearingToECEFDirection(observer, 90.0);
 
     // At longitude 90 degrees:
     // North = +Z and East = -X.
@@ -2732,8 +2720,7 @@ TEST_CASE("WGS84 bearing direction is a unit tangent vector")
     const GeodeticCoordinate observer{
         28.6139,
         77.2090,
-        216.0
-    };
+        216.0};
 
     const auto frame =
         ComputeLocalTangentFrame(observer);
@@ -2797,4 +2784,85 @@ TEST_CASE("WGS84 bearing direction rejects non-finite bearings")
             observer,
             -std::numeric_limits<double>::infinity()),
         std::invalid_argument);
+}
+TEST_CASE("WGS84 bearing plane construction",
+          "[WGS84][BearingPlane]")
+{
+    using namespace geotrace::geodesy;
+    using namespace geotrace::geometry;
+
+    SECTION("Plane contains the observer position")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const Vec3 expectedPosition =
+            GeodeticToECEF(observer);
+
+        REQUIRE(plane.observerPosition.x ==
+                Catch::Approx(expectedPosition.x));
+        REQUIRE(plane.observerPosition.y ==
+                Catch::Approx(expectedPosition.y));
+        REQUIRE(plane.observerPosition.z ==
+                Catch::Approx(expectedPosition.z));
+    }
+
+    SECTION("Plane normal is perpendicular to bearing direction")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        REQUIRE(Dot(plane.normal, plane.bearingDirection) ==
+                Catch::Approx(0.0).margin(1e-8));
+    }
+
+    SECTION("Plane normal is perpendicular to observer position")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const double dotProduct =
+            Dot(plane.normal, plane.observerPosition);
+
+        const double normalMagnitudeSquared =
+            plane.normal.x * plane.normal.x +
+            plane.normal.y * plane.normal.y +
+            plane.normal.z * plane.normal.z;
+
+        const double positionMagnitudeSquared =
+            plane.observerPosition.x * plane.observerPosition.x +
+            plane.observerPosition.y * plane.observerPosition.y +
+            plane.observerPosition.z * plane.observerPosition.z;
+
+        const double relativeError =
+            std::abs(dotProduct) /
+            std::sqrt(normalMagnitudeSquared * positionMagnitudeSquared);
+
+        REQUIRE(relativeError < 1e-12);
+    }
+
+    SECTION("Bearing plane normal is non-zero")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const double normalMagnitudeSquared =
+            plane.normal.x * plane.normal.x +
+            plane.normal.y * plane.normal.y +
+            plane.normal.z * plane.normal.z;
+
+        REQUIRE(normalMagnitudeSquared > 0.0);
+    }
 }

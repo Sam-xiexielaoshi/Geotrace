@@ -115,12 +115,13 @@ namespace geotrace::geodesy
 
     geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees)
     {
-        if(!std::isfinite(bearingDegrees))
+        if (!std::isfinite(bearingDegrees))
         {
             throw std::invalid_argument("Bearing must be finite.");
         }
         double normalizedBearing = std::fmod(bearingDegrees, 360.0);
-        if(normalizedBearing < 0.0) normalizedBearing += 360.0;
+        if (normalizedBearing < 0.0)
+            normalizedBearing += 360.0;
         constexpr double pi = 3.14159265358979323846;
         const double bearingRadians = normalizedBearing * pi / 180.0;
         const double sinBearing = std::sin(bearingRadians);
@@ -130,5 +131,13 @@ namespace geotrace::geodesy
         const double y = frame.east.y * sinBearing + frame.north.y * cosBearing;
         const double z = frame.east.z * sinBearing + frame.north.z * cosBearing;
         return {x, y, z};
+    }
+
+    WGS8BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees)
+    {
+        const geometry::Vec3 observerPosition = GeodeticToECEF(observer);
+        const geometry::Vec3 bearingDirection = BearingToECEFDirection(observer, bearingDegrees);
+        const geometry::Vec3 normal = geometry::Cross(observerPosition, bearingDirection);
+        return {observerPosition, bearingDirection, normal};
     }
 }

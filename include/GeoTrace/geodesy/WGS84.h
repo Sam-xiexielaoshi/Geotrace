@@ -26,9 +26,17 @@ namespace geotrace::geodesy
         geometry::Vec3 up;
     };
 
+    struct WGS8BearingPlane
+    {
+        geometry::Vec3 observerPosition;
+        geometry::Vec3 bearingDirection;
+        geometry::Vec3 normal;
+    };
+
     // convertingf geodetic coord to wgs84 ecef coord, return cartesian coods measured in meters
     geometry::Vec3 GeodeticToECEF(const GeodeticCoordinate &coordinate);
     GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position);
     LocalTangentFrame ComputeLocalTangentFrame(const GeodeticCoordinate &coordinate);
     geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees);
+    WGS8BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees);
 }
