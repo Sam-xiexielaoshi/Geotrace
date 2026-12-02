@@ -112,4 +112,23 @@ namespace geotrace::geodesy
         const geometry::Vec3 north{-sinLat * cosLon, -sinLat * sinLon, cosLat};
         return {east, north, up};
     }
+
+    geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees)
+    {
+        if(!std::isfinite(bearingDegrees))
+        {
+            throw std::invalid_argument("Bearing must be finite.");
+        }
+        double normalizedBearing = std::fmod(bearingDegrees, 360.0);
+        if(normalizedBearing < 0.0) normalizedBearing += 360.0;
+        constexpr double pi = 3.14159265358979323846;
+        const double bearingRadians = normalizedBearing * pi / 180.0;
+        const double sinBearing = std::sin(bearingRadians);
+        const double cosBearing = std::cos(bearingRadians);
+        const LocalTangentFrame frame = ComputeLocalTangentFrame(observer);
+        const double x = frame.east.x * sinBearing + frame.north.x * cosBearing;
+        const double y = frame.east.y * sinBearing + frame.north.y * cosBearing;
+        const double z = frame.east.z * sinBearing + frame.north.z * cosBearing;
+        return {x, y, z};
+    }
 }

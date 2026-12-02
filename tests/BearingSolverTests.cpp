@@ -2681,3 +2681,120 @@ TEST_CASE("WGS84 local tangent frame rejects invalid coordinates")
             0.0}),
         std::invalid_argument);
 }
+TEST_CASE("WGS84 bearing direction points North East South and West")
+{
+    const GeodeticCoordinate observer{0.0, 0.0, 0.0};
+
+    const auto north = BearingToECEFDirection(observer, 0.0);
+    const auto east  = BearingToECEFDirection(observer, 90.0);
+    const auto south = BearingToECEFDirection(observer, 180.0);
+    const auto west  = BearingToECEFDirection(observer, 270.0);
+
+    // At (0, 0):
+    // North = +Z, East = +Y, South = -Z, West = -Y.
+
+    REQUIRE(north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.z == Catch::Approx(1.0));
+
+    REQUIRE(east.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(east.y == Catch::Approx(1.0));
+    REQUIRE(east.z == Catch::Approx(0.0).margin(1e-12));
+
+    REQUIRE(south.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(south.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(south.z == Catch::Approx(-1.0));
+
+    REQUIRE(west.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(west.y == Catch::Approx(-1.0));
+    REQUIRE(west.z == Catch::Approx(0.0).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction respects observer longitude")
+{
+    const GeodeticCoordinate observer{0.0, 90.0, 0.0};
+
+    const auto north = BearingToECEFDirection(observer, 0.0);
+    const auto east  = BearingToECEFDirection(observer, 90.0);
+
+    // At longitude 90 degrees:
+    // North = +Z and East = -X.
+
+    REQUIRE(north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.z == Catch::Approx(1.0));
+
+    REQUIRE(east.x == Catch::Approx(-1.0));
+    REQUIRE(east.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(east.z == Catch::Approx(0.0).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction is a unit tangent vector")
+{
+    const GeodeticCoordinate observer{
+        28.6139,
+        77.2090,
+        216.0
+    };
+
+    const auto frame =
+        ComputeLocalTangentFrame(observer);
+
+    const auto direction =
+        BearingToECEFDirection(observer, 45.0);
+
+    REQUIRE(direction.Length() == Catch::Approx(1.0).margin(1e-12));
+
+    // A horizontal bearing must have no Up component.
+    REQUIRE(Dot(direction, frame.up) ==
+            Catch::Approx(0.0).margin(1e-12));
+
+    // The direction must be tangent to the local surface.
+    REQUIRE(std::isfinite(direction.x));
+    REQUIRE(std::isfinite(direction.y));
+    REQUIRE(std::isfinite(direction.z));
+}
+TEST_CASE("WGS84 bearing direction normalizes equivalent bearings")
+{
+    const GeodeticCoordinate observer{28.6139, 77.2090, 216.0};
+
+    const auto negativeBearing =
+        BearingToECEFDirection(observer, -90.0);
+
+    const auto equivalentBearing =
+        BearingToECEFDirection(observer, 270.0);
+
+    const auto wrappedBearing =
+        BearingToECEFDirection(observer, 450.0);
+
+    const auto east =
+        BearingToECEFDirection(observer, 90.0);
+
+    REQUIRE(negativeBearing.x == Catch::Approx(equivalentBearing.x).margin(1e-12));
+    REQUIRE(negativeBearing.y == Catch::Approx(equivalentBearing.y).margin(1e-12));
+    REQUIRE(negativeBearing.z == Catch::Approx(equivalentBearing.z).margin(1e-12));
+
+    REQUIRE(wrappedBearing.x == Catch::Approx(east.x).margin(1e-12));
+    REQUIRE(wrappedBearing.y == Catch::Approx(east.y).margin(1e-12));
+    REQUIRE(wrappedBearing.z == Catch::Approx(east.z).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction rejects non-finite bearings")
+{
+    const GeodeticCoordinate observer{28.6139, 77.2090, 216.0};
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            std::numeric_limits<double>::quiet_NaN()),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            std::numeric_limits<double>::infinity()),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            -std::numeric_limits<double>::infinity()),
+        std::invalid_argument);
+}

@@ -30,4 +30,5 @@ namespace geotrace::geodesy
     geometry::Vec3 GeodeticToECEF(const GeodeticCoordinate &coordinate);
     GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position);
     LocalTangentFrame ComputeLocalTangentFrame(const GeodeticCoordinate &coordinate);
+    geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees);
 }
