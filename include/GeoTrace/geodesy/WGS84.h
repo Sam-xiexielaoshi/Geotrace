@@ -19,7 +19,15 @@ namespace geotrace::geodesy
         double heightMeters{0.0};
     };
 
+    struct LocalTangentFrame
+    {
+        geometry::Vec3 east;
+        geometry::Vec3 north;
+        geometry::Vec3 up;
+    };
+
     // convertingf geodetic coord to wgs84 ecef coord, return cartesian coods measured in meters
     geometry::Vec3 GeodeticToECEF(const GeodeticCoordinate &coordinate);
     GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position);
+    LocalTangentFrame ComputeLocalTangentFrame(const GeodeticCoordinate &coordinate);
 }

@@ -2595,3 +2595,89 @@ TEST_CASE("WGS84 inverse conversion rejects invalid ECEF positions")
             0.0}),
         std::invalid_argument);
 }
+
+TEST_CASE("WGS84 local tangent frame at equator and prime meridian")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({0.0, 0.0, 0.0});
+
+    REQUIRE(frame.east.x == Catch::Approx(0.0));
+    REQUIRE(frame.east.y == Catch::Approx(1.0));
+    REQUIRE(frame.east.z == Catch::Approx(0.0));
+
+    REQUIRE(frame.north.x == Catch::Approx(0.0));
+    REQUIRE(frame.north.y == Catch::Approx(0.0));
+    REQUIRE(frame.north.z == Catch::Approx(1.0));
+
+    REQUIRE(frame.up.x == Catch::Approx(1.0));
+    REQUIRE(frame.up.y == Catch::Approx(0.0));
+    REQUIRE(frame.up.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 local tangent frame at 90 degrees longitude")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({0.0, 90.0, 0.0});
+
+    REQUIRE(frame.east.x == Catch::Approx(-1.0));
+    REQUIRE(frame.east.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.east.z == Catch::Approx(0.0));
+
+    REQUIRE(frame.north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.north.y == Catch::Approx(0.0));
+    REQUIRE(frame.north.z == Catch::Approx(1.0));
+
+    REQUIRE(frame.up.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.up.y == Catch::Approx(1.0));
+    REQUIRE(frame.up.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 local tangent frame vectors are orthonormal")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({28.6139, 77.2090, 216.0});
+
+    REQUIRE(frame.east.Length() == Catch::Approx(1.0).margin(1e-12));
+    REQUIRE(frame.north.Length() == Catch::Approx(1.0).margin(1e-12));
+    REQUIRE(frame.up.Length() == Catch::Approx(1.0).margin(1e-12));
+
+    REQUIRE(Dot(frame.east, frame.north) == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(Dot(frame.east, frame.up) == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(Dot(frame.north, frame.up) == Catch::Approx(0.0).margin(1e-12));
+}
+
+TEST_CASE("WGS84 local tangent frame handles the poles")
+{
+    const auto northPole =
+        ComputeLocalTangentFrame({90.0, 0.0, 0.0});
+
+    const auto southPole =
+        ComputeLocalTangentFrame({-90.0, 0.0, 0.0});
+
+    REQUIRE(northPole.up.z == Catch::Approx(1.0));
+    REQUIRE(northPole.north.z == Catch::Approx(0.0).margin(1e-12));
+
+    REQUIRE(southPole.up.z == Catch::Approx(-1.0));
+    REQUIRE(southPole.north.z == Catch::Approx(0.0).margin(1e-12));
+}
+
+TEST_CASE("WGS84 local tangent frame rejects invalid coordinates")
+{
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({
+            std::numeric_limits<double>::quiet_NaN(),
+            0.0,
+            0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({
+            0.0,
+            std::numeric_limits<double>::infinity(),
+            0.0}),
+        std::invalid_argument);
+}
