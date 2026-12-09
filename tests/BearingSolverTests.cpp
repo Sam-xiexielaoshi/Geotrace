@@ -2993,4 +2993,98 @@ TEST_CASE("WGS84 bearing plane intersection",
             IntersectWGS84BearingPlanes(plane1, plane2),
             std::invalid_argument);
     }
+
+    SECTION("Non-perpendicular planes intersect correctly")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status == PlaneIntersectionStatus::Intersecting);
+
+        REQUIRE(result.direction.Length() ==
+                Catch::Approx(1.0).margin(1e-10));
+
+        REQUIRE(Dot(plane1.normal, result.point) ==
+                Catch::Approx(Dot(plane1.normal, plane1.observerPosition))
+                    .margin(1e-5));
+
+        REQUIRE(Dot(plane2.normal, result.point) ==
+                Catch::Approx(Dot(plane2.normal, plane2.observerPosition))
+                    .margin(1e-5));
+    }
+
+    SECTION("Coincident planes with opposite normals are detected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 100.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {6378137.0, 100.0, 100.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 0.0, -6378137.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status == PlaneIntersectionStatus::Coincident);
+    }
+
+    SECTION("Zero plane normal is rejected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        REQUIRE_THROWS(
+            IntersectWGS84BearingPlanes(plane1, plane2));
+    }
+
+    SECTION("Non-finite plane positions are rejected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const double infinity =
+            std::numeric_limits<double>::infinity();
+
+        const WGS84BearingPlane plane1{
+            {infinity, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        REQUIRE_THROWS(
+            IntersectWGS84BearingPlanes(plane1, plane2));
+    }
 }

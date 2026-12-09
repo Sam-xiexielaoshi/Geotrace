@@ -1,23 +1,36 @@
 #include "GeoTrace/geometry/Vec3.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 namespace geotrace::geometry
 {
     double Vec3::Length() const
     {
-        return std::sqrt(x * x + y * y + z * z);
+        return std::hypot(x, y, z);
     }
 
     Vec3 Vec3::Normalize() const
     {
-        const double length = Length();
-        if (length == 0.0)
-            return {0.0, 0.0, 0.0};
-        return {x / length, y / length, z / length};
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        {
+            throw std::invalid_argument("Cannot normalize a vector with non-finite components.");
+        }
+        const double scale = std::max({std::abs(x), std::abs(y), std::abs(z)});
+        if (scale == 0.0)
+        {
+            throw std::invalid_argument("Cannot normalize a zero-length vector.");
+        }
+        const double sx = x / scale;
+        const double sy = y / scale;
+        const double sz = z / scale;
+        const double length = std::sqrt(sx * sx + sy * sy + sz * sz);
+        return {sx / length, sy / length, sz / length};
     }
 
     bool Vec3::IsNearlyZero(double epsilon) const
     {
-        return Length() < epsilon;
+        return Length() <= epsilon;
     }
 
     Vec3 Cross(const Vec3 &a, const Vec3 &b)
