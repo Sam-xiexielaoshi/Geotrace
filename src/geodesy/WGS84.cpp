@@ -133,11 +133,64 @@ namespace geotrace::geodesy
         return {x, y, z};
     }
 
-    WGS8BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees)
+    WGS84BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees)
     {
         const geometry::Vec3 observerPosition = GeodeticToECEF(observer);
         const geometry::Vec3 bearingDirection = BearingToECEFDirection(observer, bearingDegrees);
         const geometry::Vec3 normal = geometry::Cross(observerPosition, bearingDirection);
         return {observerPosition, bearingDirection, normal};
+    }
+
+    WGS84PlaneIntersection IntersectWGS84BearingPlanes(const WGS84BearingPlane &plane1, const WGS84BearingPlane &plane2)
+    {
+        constexpr double angularTolerance = 1e-10;
+        constexpr double distanceTolerance = 1e-3;
+
+        const geometry::Vec3 &o1 = plane1.observerPosition;
+        const geometry::Vec3 &o2 = plane2.observerPosition;
+
+        const geometry::Vec3 &rawN1 = plane1.normal;
+        const geometry::Vec3 &rawN2 = plane2.normal;
+
+        const auto isFinite = [](const geometry::Vec3 &v)
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        };
+
+        if (!isFinite(o1) || !isFinite(o2) || !isFinite(rawN1) || !isFinite(rawN2))
+        {
+            throw std::invalid_argument("Observer positions and plane normals must be finite.");
+        }
+
+        if (rawN1.IsNearlyZero() || rawN2.IsNearlyZero())
+        {
+            throw std::invalid_argument("Plane normals must not be nearly zero.");
+        }
+
+        const geometry::Vec3 n1 = rawN1.Normalize();
+        const geometry::Vec3 n2 = rawN2.Normalize();
+        const geometry::Vec3 direction = geometry::Cross(n1, n2);
+        const double denominator = geometry::Dot(direction, direction);
+        const auto zeroVector = geometry::Vec3{0.0, 0.0, 0.0};
+
+        if (direction.Length() <= angularTolerance)
+        {
+            const double alignment = geometry::Dot(n1, n2);
+            double c1 = geometry::Dot(n1, o1);
+            double c2 = geometry::Dot(n2, o2);
+            if (alignment < 0.0)
+                c2 = -c2;
+            const bool coincident = std::abs(c1 - c2) <= distanceTolerance;
+            return {coincident ? PlaneIntersectionStatus::Coincident : PlaneIntersectionStatus::Parallel, zeroVector, zeroVector};
+        }
+        const double c1 = geometry::Dot(n1, o1);
+        const double c2 = geometry::Dot(n2, o2);
+        const geometry::Vec3 crossN2Direction = geometry::Cross(n2, direction);
+        const geometry::Vec3 crossDirectionN1 = geometry::Cross(direction, n1);
+
+        const geometry::Vec3 point{(c1 * crossN2Direction.x + c2 * crossDirectionN1.x) / denominator,
+                                   (c1 * crossN2Direction.y + c2 * crossDirectionN1.y) / denominator,
+                                   (c1 * crossN2Direction.z + c2 * crossDirectionN1.z) / denominator};
+        return {PlaneIntersectionStatus::Intersecting, point, direction.Normalize()};
     }
 }

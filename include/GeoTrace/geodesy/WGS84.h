@@ -26,11 +26,25 @@ namespace geotrace::geodesy
         geometry::Vec3 up;
     };
 
-    struct WGS8BearingPlane
+    struct WGS84BearingPlane
     {
         geometry::Vec3 observerPosition;
         geometry::Vec3 bearingDirection;
         geometry::Vec3 normal;
+    };
+
+    enum class PlaneIntersectionStatus
+    {
+        Intersecting,
+        Parallel,
+        Coincident
+    };
+
+    struct WGS84PlaneIntersection
+    {
+        PlaneIntersectionStatus status;
+        geometry::Vec3 point;
+        geometry::Vec3 direction;
     };
 
     // convertingf geodetic coord to wgs84 ecef coord, return cartesian coods measured in meters
@@ -38,5 +52,6 @@ namespace geotrace::geodesy
     GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position);
     LocalTangentFrame ComputeLocalTangentFrame(const GeodeticCoordinate &coordinate);
     geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees);
-    WGS8BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees);
+    WGS84BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees);
+    WGS84PlaneIntersection IntersectWGS84BearingPlanes(const WGS84BearingPlane &plane1, const WGS84BearingPlane &plane2);
 }

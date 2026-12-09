@@ -2866,3 +2866,131 @@ TEST_CASE("WGS84 bearing plane construction",
         REQUIRE(normalMagnitudeSquared > 0.0);
     }
 }
+TEST_CASE("WGS84 bearing plane intersection",
+          "[WGS84][BearingPlane][Intersection]")
+{
+    using namespace geotrace::geodesy;
+    using namespace geotrace::geometry;
+
+    const Vec3 zero{0.0, 0.0, 0.0};
+
+    SECTION("Two perpendicular planes intersect in a line")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 0.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Intersecting);
+
+        REQUIRE(result.direction.Length() ==
+                Catch::Approx(1.0));
+
+        REQUIRE(Dot(result.direction,
+                    plane1.normal) ==
+                Catch::Approx(0.0).margin(1e-10));
+
+        REQUIRE(Dot(result.direction,
+                    plane2.normal) ==
+                Catch::Approx(0.0).margin(1e-10));
+    }
+
+    SECTION("Parallel planes are detected")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {5.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Parallel);
+    }
+
+    SECTION("Coincident planes are detected")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 5.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {1.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Coincident);
+    }
+
+    SECTION("Intersecting point lies on both planes")
+    {
+        const WGS84BearingPlane plane1{
+            {2.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 3.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Intersecting);
+
+        const Vec3 difference1{
+            result.point.x - plane1.observerPosition.x,
+            result.point.y - plane1.observerPosition.y,
+            result.point.z - plane1.observerPosition.z};
+
+        const Vec3 difference2{
+            result.point.x - plane2.observerPosition.x,
+            result.point.y - plane2.observerPosition.y,
+            result.point.z - plane2.observerPosition.z};
+
+        REQUIRE(Dot(plane1.normal, difference1) ==
+                Catch::Approx(0.0).margin(1e-10));
+
+        REQUIRE(Dot(plane2.normal, difference2) ==
+                Catch::Approx(0.0).margin(1e-10));
+    }
+
+    SECTION("Invalid zero normal is rejected")
+    {
+        const WGS84BearingPlane plane1{
+            zero,
+            {0.0, 1.0, 0.0},
+            zero};
+
+        const WGS84BearingPlane plane2{
+            zero,
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        REQUIRE_THROWS_AS(
+            IntersectWGS84BearingPlanes(plane1, plane2),
+            std::invalid_argument);
+    }
+}
