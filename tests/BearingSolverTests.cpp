@@ -13,6 +13,7 @@
 #include "GeoTrace/solver/BearingObservation.h"
 #include "GeoTrace/solver/BearingJacobian.h"
 #include "GeoTrace/solver/BearingGaussNewtonOptimizer.h"
+#include "GeoTrace/geodesy/WGS84.h"
 
 #include <cmath>
 #include <iostream>
@@ -22,6 +23,7 @@
 #include <string>
 #include <iomanip>
 #include <limits>
+#include <stdexcept>
 
 using namespace geotrace::solver;
 using namespace geotrace::geodesy;
@@ -2129,7 +2131,6 @@ TEST_CASE("M13.7.4: Gauss-Newton respects its iteration limit",
     CHECK(result.finalError <= result.initialError);
 }
 
-
 TEST_CASE("M14.1: Default observation weights preserve equal weighting",
           "[solver][m14][weighted]")
 {
@@ -2284,16 +2285,13 @@ TEST_CASE("M14.5: Higher observation weight influences the solution",
     for (std::size_t i = 0; i < observers.size(); ++i)
     {
         const double bearing =
-            geodesy::InitialBearing(observers[i], target)
-            + noiseDegrees[i];
+            geodesy::InitialBearing(observers[i], target) + noiseDegrees[i];
 
-        equalWeights.push_back({
-            observers[i], bearing, 1.0});
+        equalWeights.push_back({observers[i], bearing, 1.0});
 
-        weightedObservations.push_back({
-            observers[i],
-            bearing,
-            i == 0 ? 100.0 : 1.0});
+        weightedObservations.push_back({observers[i],
+                                        bearing,
+                                        i == 0 ? 100.0 : 1.0});
     }
 
     const geodesy::GeoCoordinate initialGuess{22.0, 43.0};
@@ -2399,4 +2397,847 @@ TEST_CASE("M14.6: Uniformly scaling weights preserves the estimate",
 
     REQUIRE(resultA.estimate.longitude ==
             Catch::Approx(resultB.estimate.longitude).margin(1e-5));
+}
+
+TEST_CASE("M15.1: WGS84 reference ellipsoid constants",
+          "[geodesy][m15][wgs84]")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE(kWGS84SemiMajorAxis == Catch::Approx(6378137.0));
+
+    REQUIRE(kWGS84InverseFlattening ==
+            Catch::Approx(298.257223563));
+
+    REQUIRE(kWGS84SemiMinorAxis ==
+            Catch::Approx(6356752.314245179));
+
+    REQUIRE(kWGS84Flattening ==
+            Catch::Approx(1.0 / 298.257223563));
+
+    REQUIRE(kWGS84FirstEccentricitySquared ==
+            Catch::Approx(0.0066943799901413165));
+
+    REQUIRE(kWGS84SecondEccentricitySquared ==
+            Catch::Approx(0.006739496742276434));
+}
+TEST_CASE("WGS84 converts equatorial coordinates to ECEF")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 0.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(6378137.0));
+    REQUIRE(result.y == Catch::Approx(0.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 converts longitude 90 degrees correctly")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 90.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.y == Catch::Approx(6378137.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 converts north pole correctly")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({90.0, 0.0, 0.0});
+
+    REQUIRE(result.x == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.y == Catch::Approx(0.0).margin(1e-8));
+    REQUIRE(result.z == Catch::Approx(6356752.314245179));
+}
+
+TEST_CASE("WGS84 accounts for height above ellipsoid")
+{
+    using namespace geotrace::geodesy;
+
+    const auto result = GeodeticToECEF({0.0, 0.0, 1000.0});
+
+    REQUIRE(result.x == Catch::Approx(6379137.0));
+    REQUIRE(result.y == Catch::Approx(0.0));
+    REQUIRE(result.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 rejects invalid geodetic coordinates")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({-91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({std::numeric_limits<double>::quiet_NaN(),
+                        0.0,
+                        0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({0.0,
+                        std::numeric_limits<double>::infinity(),
+                        0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        GeodeticToECEF({0.0,
+                        0.0,
+                        std::numeric_limits<double>::infinity()}),
+        std::invalid_argument);
+}
+TEST_CASE("WGS84 converts ECEF coordinates back to geodetic")
+{
+    using namespace geotrace::geodesy;
+
+    const GeodeticCoordinate original{
+        28.6139,
+        77.2090,
+        216.0};
+
+    const auto ecef = GeodeticToECEF(original);
+    const auto recovered = ECEFToGeodetic(ecef);
+
+    REQUIRE(recovered.latitude ==
+            Catch::Approx(original.latitude).margin(1e-8));
+
+    REQUIRE(recovered.longitude ==
+            Catch::Approx(original.longitude).margin(1e-8));
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(original.heightMeters).margin(1e-5));
+}
+
+TEST_CASE("WGS84 inverse conversion handles the equator")
+{
+    using namespace geotrace::geodesy;
+
+    const auto recovered =
+        ECEFToGeodetic({6378137.0, 0.0, 0.0});
+
+    REQUIRE(recovered.latitude ==
+            Catch::Approx(0.0).margin(1e-10));
+
+    REQUIRE(recovered.longitude ==
+            Catch::Approx(0.0).margin(1e-10));
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(0.0).margin(1e-8));
+}
+
+TEST_CASE("WGS84 inverse conversion handles the poles")
+{
+    using namespace geotrace::geodesy;
+
+    const auto north =
+        ECEFToGeodetic({0.0, 0.0, kWGS84SemiMinorAxis});
+
+    const auto south =
+        ECEFToGeodetic({0.0, 0.0, -kWGS84SemiMinorAxis});
+
+    REQUIRE(north.latitude == Catch::Approx(90.0));
+    REQUIRE(north.heightMeters == Catch::Approx(0.0));
+
+    REQUIRE(south.latitude == Catch::Approx(-90.0));
+    REQUIRE(south.heightMeters == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 inverse conversion handles altitude")
+{
+    using namespace geotrace::geodesy;
+
+    const auto original =
+        GeodeticCoordinate{0.0, 0.0, 10000.0};
+
+    const auto ecef = GeodeticToECEF(original);
+    const auto recovered = ECEFToGeodetic(ecef);
+
+    REQUIRE(recovered.heightMeters ==
+            Catch::Approx(10000.0).margin(1e-6));
+}
+
+TEST_CASE("WGS84 inverse conversion rejects invalid ECEF positions")
+{
+    using namespace geotrace::geodesy;
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({0.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({std::numeric_limits<double>::infinity(),
+                        0.0,
+                        0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ECEFToGeodetic({0.0,
+                        std::numeric_limits<double>::quiet_NaN(),
+                        0.0}),
+        std::invalid_argument);
+}
+
+TEST_CASE("WGS84 local tangent frame at equator and prime meridian")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({0.0, 0.0, 0.0});
+
+    REQUIRE(frame.east.x == Catch::Approx(0.0));
+    REQUIRE(frame.east.y == Catch::Approx(1.0));
+    REQUIRE(frame.east.z == Catch::Approx(0.0));
+
+    REQUIRE(frame.north.x == Catch::Approx(0.0));
+    REQUIRE(frame.north.y == Catch::Approx(0.0));
+    REQUIRE(frame.north.z == Catch::Approx(1.0));
+
+    REQUIRE(frame.up.x == Catch::Approx(1.0));
+    REQUIRE(frame.up.y == Catch::Approx(0.0));
+    REQUIRE(frame.up.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 local tangent frame at 90 degrees longitude")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({0.0, 90.0, 0.0});
+
+    REQUIRE(frame.east.x == Catch::Approx(-1.0));
+    REQUIRE(frame.east.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.east.z == Catch::Approx(0.0));
+
+    REQUIRE(frame.north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.north.y == Catch::Approx(0.0));
+    REQUIRE(frame.north.z == Catch::Approx(1.0));
+
+    REQUIRE(frame.up.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(frame.up.y == Catch::Approx(1.0));
+    REQUIRE(frame.up.z == Catch::Approx(0.0));
+}
+
+TEST_CASE("WGS84 local tangent frame vectors are orthonormal")
+{
+    const auto frame =
+        ComputeLocalTangentFrame({28.6139, 77.2090, 216.0});
+
+    REQUIRE(frame.east.Length() == Catch::Approx(1.0).margin(1e-12));
+    REQUIRE(frame.north.Length() == Catch::Approx(1.0).margin(1e-12));
+    REQUIRE(frame.up.Length() == Catch::Approx(1.0).margin(1e-12));
+
+    REQUIRE(Dot(frame.east, frame.north) == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(Dot(frame.east, frame.up) == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(Dot(frame.north, frame.up) == Catch::Approx(0.0).margin(1e-12));
+}
+
+TEST_CASE("WGS84 local tangent frame handles the poles")
+{
+    const auto northPole =
+        ComputeLocalTangentFrame({90.0, 0.0, 0.0});
+
+    const auto southPole =
+        ComputeLocalTangentFrame({-90.0, 0.0, 0.0});
+
+    REQUIRE(northPole.up.z == Catch::Approx(1.0));
+    REQUIRE(northPole.north.z == Catch::Approx(0.0).margin(1e-12));
+
+    REQUIRE(southPole.up.z == Catch::Approx(-1.0));
+    REQUIRE(southPole.north.z == Catch::Approx(0.0).margin(1e-12));
+}
+
+TEST_CASE("WGS84 local tangent frame rejects invalid coordinates")
+{
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({91.0, 0.0, 0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({std::numeric_limits<double>::quiet_NaN(),
+                                  0.0,
+                                  0.0}),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        ComputeLocalTangentFrame({0.0,
+                                  std::numeric_limits<double>::infinity(),
+                                  0.0}),
+        std::invalid_argument);
+}
+TEST_CASE("WGS84 bearing direction points North East South and West")
+{
+    const GeodeticCoordinate observer{0.0, 0.0, 0.0};
+
+    const auto north = BearingToECEFDirection(observer, 0.0);
+    const auto east = BearingToECEFDirection(observer, 90.0);
+    const auto south = BearingToECEFDirection(observer, 180.0);
+    const auto west = BearingToECEFDirection(observer, 270.0);
+
+    // At (0, 0):
+    // North = +Z, East = +Y, South = -Z, West = -Y.
+
+    REQUIRE(north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.z == Catch::Approx(1.0));
+
+    REQUIRE(east.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(east.y == Catch::Approx(1.0));
+    REQUIRE(east.z == Catch::Approx(0.0).margin(1e-12));
+
+    REQUIRE(south.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(south.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(south.z == Catch::Approx(-1.0));
+
+    REQUIRE(west.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(west.y == Catch::Approx(-1.0));
+    REQUIRE(west.z == Catch::Approx(0.0).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction respects observer longitude")
+{
+    const GeodeticCoordinate observer{0.0, 90.0, 0.0};
+
+    const auto north = BearingToECEFDirection(observer, 0.0);
+    const auto east = BearingToECEFDirection(observer, 90.0);
+
+    // At longitude 90 degrees:
+    // North = +Z and East = -X.
+
+    REQUIRE(north.x == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(north.z == Catch::Approx(1.0));
+
+    REQUIRE(east.x == Catch::Approx(-1.0));
+    REQUIRE(east.y == Catch::Approx(0.0).margin(1e-12));
+    REQUIRE(east.z == Catch::Approx(0.0).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction is a unit tangent vector")
+{
+    const GeodeticCoordinate observer{
+        28.6139,
+        77.2090,
+        216.0};
+
+    const auto frame =
+        ComputeLocalTangentFrame(observer);
+
+    const auto direction =
+        BearingToECEFDirection(observer, 45.0);
+
+    REQUIRE(direction.Length() == Catch::Approx(1.0).margin(1e-12));
+
+    // A horizontal bearing must have no Up component.
+    REQUIRE(Dot(direction, frame.up) ==
+            Catch::Approx(0.0).margin(1e-12));
+
+    // The direction must be tangent to the local surface.
+    REQUIRE(std::isfinite(direction.x));
+    REQUIRE(std::isfinite(direction.y));
+    REQUIRE(std::isfinite(direction.z));
+}
+TEST_CASE("WGS84 bearing direction normalizes equivalent bearings")
+{
+    const GeodeticCoordinate observer{28.6139, 77.2090, 216.0};
+
+    const auto negativeBearing =
+        BearingToECEFDirection(observer, -90.0);
+
+    const auto equivalentBearing =
+        BearingToECEFDirection(observer, 270.0);
+
+    const auto wrappedBearing =
+        BearingToECEFDirection(observer, 450.0);
+
+    const auto east =
+        BearingToECEFDirection(observer, 90.0);
+
+    REQUIRE(negativeBearing.x == Catch::Approx(equivalentBearing.x).margin(1e-12));
+    REQUIRE(negativeBearing.y == Catch::Approx(equivalentBearing.y).margin(1e-12));
+    REQUIRE(negativeBearing.z == Catch::Approx(equivalentBearing.z).margin(1e-12));
+
+    REQUIRE(wrappedBearing.x == Catch::Approx(east.x).margin(1e-12));
+    REQUIRE(wrappedBearing.y == Catch::Approx(east.y).margin(1e-12));
+    REQUIRE(wrappedBearing.z == Catch::Approx(east.z).margin(1e-12));
+}
+TEST_CASE("WGS84 bearing direction rejects non-finite bearings")
+{
+    const GeodeticCoordinate observer{28.6139, 77.2090, 216.0};
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            std::numeric_limits<double>::quiet_NaN()),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            std::numeric_limits<double>::infinity()),
+        std::invalid_argument);
+
+    REQUIRE_THROWS_AS(
+        BearingToECEFDirection(
+            observer,
+            -std::numeric_limits<double>::infinity()),
+        std::invalid_argument);
+}
+TEST_CASE("WGS84 bearing plane construction",
+          "[WGS84][BearingPlane]")
+{
+    using namespace geotrace::geodesy;
+    using namespace geotrace::geometry;
+
+    SECTION("Plane contains the observer position")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const Vec3 expectedPosition =
+            GeodeticToECEF(observer);
+
+        REQUIRE(plane.observerPosition.x ==
+                Catch::Approx(expectedPosition.x));
+        REQUIRE(plane.observerPosition.y ==
+                Catch::Approx(expectedPosition.y));
+        REQUIRE(plane.observerPosition.z ==
+                Catch::Approx(expectedPosition.z));
+    }
+
+    SECTION("Plane normal is perpendicular to bearing direction")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        REQUIRE(Dot(plane.normal, plane.bearingDirection) ==
+                Catch::Approx(0.0).margin(1e-8));
+    }
+
+    SECTION("Plane normal is perpendicular to observer position")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const double dotProduct =
+            Dot(plane.normal, plane.observerPosition);
+
+        const double normalMagnitudeSquared =
+            plane.normal.x * plane.normal.x +
+            plane.normal.y * plane.normal.y +
+            plane.normal.z * plane.normal.z;
+
+        const double positionMagnitudeSquared =
+            plane.observerPosition.x * plane.observerPosition.x +
+            plane.observerPosition.y * plane.observerPosition.y +
+            plane.observerPosition.z * plane.observerPosition.z;
+
+        const double relativeError =
+            std::abs(dotProduct) /
+            std::sqrt(normalMagnitudeSquared * positionMagnitudeSquared);
+
+        REQUIRE(relativeError < 1e-12);
+    }
+
+    SECTION("Bearing plane normal is non-zero")
+    {
+        const GeodeticCoordinate observer{
+            28.6139, 77.2090, 216.0};
+
+        const auto plane =
+            ConstructWGS84BearingPlane(observer, 45.0);
+
+        const double normalMagnitudeSquared =
+            plane.normal.x * plane.normal.x +
+            plane.normal.y * plane.normal.y +
+            plane.normal.z * plane.normal.z;
+
+        REQUIRE(normalMagnitudeSquared > 0.0);
+    }
+}
+TEST_CASE("WGS84 bearing plane intersection",
+          "[WGS84][BearingPlane][Intersection]")
+{
+    using namespace geotrace::geodesy;
+    using namespace geotrace::geometry;
+
+    const Vec3 zero{0.0, 0.0, 0.0};
+
+    SECTION("Two perpendicular planes intersect in a line")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 0.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Intersecting);
+
+        REQUIRE(result.direction.Length() ==
+                Catch::Approx(1.0));
+
+        REQUIRE(Dot(result.direction,
+                    plane1.normal) ==
+                Catch::Approx(0.0).margin(1e-10));
+
+        REQUIRE(Dot(result.direction,
+                    plane2.normal) ==
+                Catch::Approx(0.0).margin(1e-10));
+    }
+
+    SECTION("Parallel planes are detected")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {5.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Parallel);
+    }
+
+    SECTION("Coincident planes are detected")
+    {
+        const WGS84BearingPlane plane1{
+            {0.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 5.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {1.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Coincident);
+    }
+
+    SECTION("Intersecting point lies on both planes")
+    {
+        const WGS84BearingPlane plane1{
+            {2.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {1.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 3.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status ==
+                PlaneIntersectionStatus::Intersecting);
+
+        const Vec3 difference1{
+            result.point.x - plane1.observerPosition.x,
+            result.point.y - plane1.observerPosition.y,
+            result.point.z - plane1.observerPosition.z};
+
+        const Vec3 difference2{
+            result.point.x - plane2.observerPosition.x,
+            result.point.y - plane2.observerPosition.y,
+            result.point.z - plane2.observerPosition.z};
+
+        REQUIRE(Dot(plane1.normal, difference1) ==
+                Catch::Approx(0.0).margin(1e-10));
+
+        REQUIRE(Dot(plane2.normal, difference2) ==
+                Catch::Approx(0.0).margin(1e-10));
+    }
+
+    SECTION("Invalid zero normal is rejected")
+    {
+        const WGS84BearingPlane plane1{
+            zero,
+            {0.0, 1.0, 0.0},
+            zero};
+
+        const WGS84BearingPlane plane2{
+            zero,
+            {0.0, 0.0, 1.0},
+            {0.0, 1.0, 0.0}};
+
+        REQUIRE_THROWS_AS(
+            IntersectWGS84BearingPlanes(plane1, plane2),
+            std::invalid_argument);
+    }
+
+    SECTION("Non-perpendicular planes intersect correctly")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status == PlaneIntersectionStatus::Intersecting);
+
+        REQUIRE(result.direction.Length() ==
+                Catch::Approx(1.0).margin(1e-10));
+
+        REQUIRE(Dot(plane1.normal, result.point) ==
+                Catch::Approx(Dot(plane1.normal, plane1.observerPosition))
+                    .margin(1e-5));
+
+        REQUIRE(Dot(plane2.normal, result.point) ==
+                Catch::Approx(Dot(plane2.normal, plane2.observerPosition))
+                    .margin(1e-5));
+    }
+
+    SECTION("Coincident planes with opposite normals are detected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 100.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {6378137.0, 100.0, 100.0},
+            {0.0, 0.0, 1.0},
+            {0.0, 0.0, -6378137.0}};
+
+        const auto result =
+            IntersectWGS84BearingPlanes(plane1, plane2);
+
+        REQUIRE(result.status == PlaneIntersectionStatus::Coincident);
+    }
+
+    SECTION("Zero plane normal is rejected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const WGS84BearingPlane plane1{
+            {6378137.0, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 0.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        REQUIRE_THROWS(
+            IntersectWGS84BearingPlanes(plane1, plane2));
+    }
+
+    SECTION("Non-finite plane positions are rejected")
+    {
+        using namespace geotrace::geometry;
+        using namespace geotrace::geodesy;
+
+        const double infinity =
+            std::numeric_limits<double>::infinity();
+
+        const WGS84BearingPlane plane1{
+            {infinity, 0.0, 0.0},
+            {0.0, 1.0, 0.0},
+            {0.0, 0.0, 6378137.0}};
+
+        const WGS84BearingPlane plane2{
+            {0.0, 6378137.0, 0.0},
+            {0.0, 0.0, 1.0},
+            {6378137.0, 0.0, 0.0}};
+
+        REQUIRE_THROWS(
+            IntersectWGS84BearingPlanes(plane1, plane2));
+    }
+}
+
+TEST_CASE("WGS84 line ellipsoid intersection",
+          "[WGS84][EllipsoidIntersection]")
+{
+    using namespace geotrace::geometry;
+    using namespace geotrace::geodesy;
+
+    const double a = kWGS84SemiMajorAxis;
+
+    SECTION("Line through Earth's centre has two intersections")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+        const Vec3 direction{1.0, 0.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(-a).margin(1e-6));
+
+        REQUIRE(result.secondPoint.x ==
+                Catch::Approx(a).margin(1e-6));
+    }
+
+    SECTION("Tangent line has one intersection")
+    {
+        const Vec3 point{a, 0.0, 0.0};
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::Tangent);
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(a).margin(1e-6));
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(result.secondPoint.x).margin(1e-6));
+    }
+
+    SECTION("Line outside Earth has no intersection")
+    {
+        const Vec3 point{a + 1000.0, 0.0, 0.0};
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::NoIntersection);
+    }
+
+    SECTION("Both intersection points satisfy the ellipsoid equation")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+        const Vec3 direction{1.0, 1.0, 0.5};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+
+        const auto ellipsoidValue = [](const Vec3 &p)
+        {
+            const double x = p.x / kWGS84SemiMajorAxis;
+            const double y = p.y / kWGS84SemiMajorAxis;
+            const double z = p.z / kWGS84SemiMinorAxis;
+
+            return x * x + y * y + z * z;
+        };
+
+        REQUIRE(ellipsoidValue(result.firstPoint) ==
+                Catch::Approx(1.0).margin(1e-12));
+
+        REQUIRE(ellipsoidValue(result.secondPoint) ==
+                Catch::Approx(1.0).margin(1e-12));
+    }
+    SECTION("Non-unit direction produces the same intersections")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+
+        const auto unitResult =
+            IntersectLineWithWGS84Ellipsoid(
+                point, Vec3{1.0, 0.0, 0.0});
+
+        const auto scaledResult =
+            IntersectLineWithWGS84Ellipsoid(
+                point, Vec3{10.0, 0.0, 0.0});
+
+        REQUIRE(scaledResult.status == unitResult.status);
+
+        REQUIRE(scaledResult.firstPoint.x ==
+                Catch::Approx(unitResult.firstPoint.x).margin(1e-6));
+
+        REQUIRE(scaledResult.secondPoint.x ==
+                Catch::Approx(unitResult.secondPoint.x).margin(1e-6));
+    }
+    SECTION("Zero direction is rejected")
+    {
+        REQUIRE_THROWS(
+            IntersectLineWithWGS84Ellipsoid(
+                Vec3{0.0, 0.0, 0.0},
+                Vec3{0.0, 0.0, 0.0}));
+    }
+
+    SECTION("Non-finite inputs are rejected")
+    {
+        const double infinity =
+            std::numeric_limits<double>::infinity();
+
+        REQUIRE_THROWS(
+            IntersectLineWithWGS84Ellipsoid(
+                Vec3{infinity, 0.0, 0.0},
+                Vec3{1.0, 0.0, 0.0}));
+    }
+    SECTION("Near-tangent line outside ellipsoid has no intersection")
+    {
+        const Vec3 point{
+            kWGS84SemiMajorAxis + 0.01,
+            0.0,
+            0.0};
+
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::NoIntersection);
+    }
+
+    SECTION("Near-tangent line inside ellipsoid has two intersections")
+    {
+        const Vec3 point{
+            kWGS84SemiMajorAxis - 0.01,
+            0.0,
+            0.0};
+
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+    }
 }

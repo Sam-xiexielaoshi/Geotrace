@@ -15,6 +15,7 @@ add_executable(GeoTrace
 
     src/geometry/Vec3.cpp
     src/geodesy/GeoCoordinate.cpp
+    src/geodesy/WGS84.cpp
     src/geometry/BearingPlane.cpp
     src/geometry/PlaneIntersection.cpp
     src/solver/BearingSolver.cpp
@@ -27,7 +28,6 @@ add_executable(GeoTrace
     src/solver/BearingCandidateCombiner.cpp
     src/solver/BearingJacobian.cpp
     src/solver/BearingGaussNewtonOptimizer.cpp
-
 )
 
 target_include_directories(GeoTrace
@@ -61,6 +61,7 @@ add_executable(GeoTraceTests
 
     src/geometry/Vec3.cpp
     src/geodesy/GeoCoordinate.cpp
+    src/geodesy/WGS84.cpp
     src/geometry/BearingPlane.cpp
     src/geometry/PlaneIntersection.cpp
     src/solver/BearingSolver.cpp
