@@ -1,5 +1,7 @@
 #include "GeoTrace/geodesy/WGS84.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace geotrace::geodesy
@@ -192,5 +194,74 @@ namespace geotrace::geodesy
                                    (c1 * crossN2Direction.y + c2 * crossDirectionN1.y) / denominator,
                                    (c1 * crossN2Direction.z + c2 * crossDirectionN1.z) / denominator};
         return {PlaneIntersectionStatus::Intersecting, point, direction.Normalize()};
+    }
+
+    WGS84EllipsoidIntersection IntersectLineWithWGS84Ellipsoid(const geometry::Vec3 &linePoint, const geometry::Vec3 &lineDirection)
+    {
+        const auto isFinite = [](const geometry::Vec3 &v)
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        };
+        if (!isFinite(linePoint) || !isFinite(lineDirection))
+        {
+            throw std::invalid_argument("Line point and direction must be finite.");
+        }
+        if (lineDirection.IsNearlyZero())
+        {
+            throw std::invalid_argument("Line direction must not be nearly zero.");
+        }
+        const geometry::Vec3 d = lineDirection.Normalize();
+        const double a = kWGS84SemiMajorAxis;
+        const double b = kWGS84SemiMinorAxis;
+        const double aSquared = a * a;
+        const double bSquared = b * b;
+        const double px = linePoint.x;
+        const double py = linePoint.y;
+        const double pz = linePoint.z;
+        const double dx = d.x;
+        const double dy = d.y;
+        const double dz = d.z;
+        const double A = (dx * dx + dy * dy) / aSquared + (dz * dz) / bSquared;
+        const double B = 2.0 * (px * dx + py * dy) / aSquared + 2.0 * (pz * dz) / bSquared;
+        const double C = (px * px + py * py) / aSquared + (pz * pz) / bSquared - 1.0;
+        if (!std::isfinite(A) || !std::isfinite(B) || !std::isfinite(C) || A <= 0.0)
+        {
+            throw std::invalid_argument("CLine produces invalid ellipsoid intersection coefficients..");
+        }
+        double discriminant = B * B - 4.0 * A * C;
+        const double discriminantScale = 64.0 * std::abs(4.0 * A * C);
+        const double discriminantTolerance = 64.0 * std::numeric_limits<double>::epsilon() * discriminantScale;
+        if (discriminant < -discriminantTolerance)
+        {
+            return {
+                EllipsoidIntersectionStatus::NoIntersection,
+                {0.0, 0.0, 0.0},
+                {0.0, 0.0, 0.0}};
+        }
+        if (std::abs(discriminant) <= discriminantTolerance)
+        {
+            const double t = -B / (2.0 * A);
+            const geometry::Vec3 point = {px + t * dx, py + t * dy, pz + t * dz};
+            return {
+                EllipsoidIntersectionStatus::Tangent,
+                point,
+                point};
+        }
+        const double sqrtDiscriminant = std::sqrt(discriminant);
+        const double q = -0.5 * (B + std::copysign(sqrtDiscriminant, B));
+        const double t1 = q / A;
+        const double t2 = C / q;
+        if (!std::isfinite(t1) || !std::isfinite(t2))
+        {
+            throw std::runtime_error("llipsoid intersection produced non-finite roots.");
+        }
+        const double firstT = std::min(t1, t2);
+        const double secondT = std::max(t1, t2);
+        const geometry::Vec3 firstPoint = {px + firstT * dx, py + firstT * dy, pz + firstT * dz};
+        const geometry::Vec3 secondPoint = {px + secondT * dx, py + secondT * dy, pz + secondT * dz};
+        return {
+            EllipsoidIntersectionStatus::TwoIntersections,
+            firstPoint,
+            secondPoint};
     }
 }

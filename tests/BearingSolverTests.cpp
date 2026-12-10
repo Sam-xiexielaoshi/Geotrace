@@ -3088,3 +3088,156 @@ TEST_CASE("WGS84 bearing plane intersection",
             IntersectWGS84BearingPlanes(plane1, plane2));
     }
 }
+
+TEST_CASE("WGS84 line ellipsoid intersection",
+          "[WGS84][EllipsoidIntersection]")
+{
+    using namespace geotrace::geometry;
+    using namespace geotrace::geodesy;
+
+    const double a = kWGS84SemiMajorAxis;
+
+    SECTION("Line through Earth's centre has two intersections")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+        const Vec3 direction{1.0, 0.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(-a).margin(1e-6));
+
+        REQUIRE(result.secondPoint.x ==
+                Catch::Approx(a).margin(1e-6));
+    }
+
+    SECTION("Tangent line has one intersection")
+    {
+        const Vec3 point{a, 0.0, 0.0};
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::Tangent);
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(a).margin(1e-6));
+
+        REQUIRE(result.firstPoint.x ==
+                Catch::Approx(result.secondPoint.x).margin(1e-6));
+    }
+
+    SECTION("Line outside Earth has no intersection")
+    {
+        const Vec3 point{a + 1000.0, 0.0, 0.0};
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::NoIntersection);
+    }
+
+    SECTION("Both intersection points satisfy the ellipsoid equation")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+        const Vec3 direction{1.0, 1.0, 0.5};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+
+        const auto ellipsoidValue = [](const Vec3 &p)
+        {
+            const double x = p.x / kWGS84SemiMajorAxis;
+            const double y = p.y / kWGS84SemiMajorAxis;
+            const double z = p.z / kWGS84SemiMinorAxis;
+
+            return x * x + y * y + z * z;
+        };
+
+        REQUIRE(ellipsoidValue(result.firstPoint) ==
+                Catch::Approx(1.0).margin(1e-12));
+
+        REQUIRE(ellipsoidValue(result.secondPoint) ==
+                Catch::Approx(1.0).margin(1e-12));
+    }
+    SECTION("Non-unit direction produces the same intersections")
+    {
+        const Vec3 point{0.0, 0.0, 0.0};
+
+        const auto unitResult =
+            IntersectLineWithWGS84Ellipsoid(
+                point, Vec3{1.0, 0.0, 0.0});
+
+        const auto scaledResult =
+            IntersectLineWithWGS84Ellipsoid(
+                point, Vec3{10.0, 0.0, 0.0});
+
+        REQUIRE(scaledResult.status == unitResult.status);
+
+        REQUIRE(scaledResult.firstPoint.x ==
+                Catch::Approx(unitResult.firstPoint.x).margin(1e-6));
+
+        REQUIRE(scaledResult.secondPoint.x ==
+                Catch::Approx(unitResult.secondPoint.x).margin(1e-6));
+    }
+    SECTION("Zero direction is rejected")
+    {
+        REQUIRE_THROWS(
+            IntersectLineWithWGS84Ellipsoid(
+                Vec3{0.0, 0.0, 0.0},
+                Vec3{0.0, 0.0, 0.0}));
+    }
+
+    SECTION("Non-finite inputs are rejected")
+    {
+        const double infinity =
+            std::numeric_limits<double>::infinity();
+
+        REQUIRE_THROWS(
+            IntersectLineWithWGS84Ellipsoid(
+                Vec3{infinity, 0.0, 0.0},
+                Vec3{1.0, 0.0, 0.0}));
+    }
+    SECTION("Near-tangent line outside ellipsoid has no intersection")
+    {
+        const Vec3 point{
+            kWGS84SemiMajorAxis + 0.01,
+            0.0,
+            0.0};
+
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::NoIntersection);
+    }
+
+    SECTION("Near-tangent line inside ellipsoid has two intersections")
+    {
+        const Vec3 point{
+            kWGS84SemiMajorAxis - 0.01,
+            0.0,
+            0.0};
+
+        const Vec3 direction{0.0, 1.0, 0.0};
+
+        const auto result =
+            IntersectLineWithWGS84Ellipsoid(point, direction);
+
+        REQUIRE(result.status ==
+                EllipsoidIntersectionStatus::TwoIntersections);
+    }
+}

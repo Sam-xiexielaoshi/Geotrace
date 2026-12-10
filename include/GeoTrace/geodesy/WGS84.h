@@ -47,6 +47,20 @@ namespace geotrace::geodesy
         geometry::Vec3 direction;
     };
 
+    enum class EllipsoidIntersectionStatus
+    {
+        NoIntersection,
+        Tangent,
+        TwoIntersections
+    };
+
+    struct WGS84EllipsoidIntersection
+    {
+        EllipsoidIntersectionStatus status;
+        geometry::Vec3 firstPoint;
+        geometry::Vec3 secondPoint;
+    };
+
     // convertingf geodetic coord to wgs84 ecef coord, return cartesian coods measured in meters
     geometry::Vec3 GeodeticToECEF(const GeodeticCoordinate &coordinate);
     GeodeticCoordinate ECEFToGeodetic(const geometry::Vec3 &position);
@@ -54,4 +68,6 @@ namespace geotrace::geodesy
     geometry::Vec3 BearingToECEFDirection(const GeodeticCoordinate &observer, double bearingDegrees);
     WGS84BearingPlane ConstructWGS84BearingPlane(const GeodeticCoordinate &observer, double bearingDegrees);
     WGS84PlaneIntersection IntersectWGS84BearingPlanes(const WGS84BearingPlane &plane1, const WGS84BearingPlane &plane2);
+    WGS84EllipsoidIntersection IntersectLineWithWGS84Ellipsoid(const geometry::Vec3 &linePoint, const geometry::Vec3 &lineDirection);
+
 }
